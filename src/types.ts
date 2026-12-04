@@ -27,6 +27,10 @@ export interface Profile {
   id: string
   default_margin_percent: number
   home_address_id: string | null
+  workday_hours: number
+  travel_rate_hourly: number
+  vehicle_mpg: number
+  fuel_type: 'diesel' | 'petrol'
   created_at: string
   updated_at: string
 }
@@ -88,6 +92,15 @@ export interface Job {
   total: number
   paid_in_full: boolean
   amount_outstanding: number
+  workers: number
+  days_on_site: number
+  vehicles: number
+  travel_one_way_miles: number | null
+  travel_one_way_minutes: number | null
+  travel_rate_hourly: number | null
+  vehicle_mpg: number | null
+  fuel_price_ppl: number | null
+  fuel_price_source: string | null
   created_at: string
   updated_at: string
 }
@@ -106,7 +119,7 @@ export type JobInput = Pick<
   | 'amount_outstanding'
 >
 
-export type LineItemKind = 'material' | 'labour' | 'other'
+export type LineItemKind = 'material' | 'labour' | 'other' | 'travel'
 
 export interface JobLineItem {
   id: string

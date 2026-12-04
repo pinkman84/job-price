@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { taxRateLabel } from '../lib/taxRates'
 import { UNIT_OPTIONS } from '../lib/units'
+import { computeTravel, formatHours, plural } from '../lib/travel'
 import type { Address, Client, Job, JobLineItem, LineItemKind } from '../types'
 
 function formatMoney(amount: number, currencyCode: string) {
@@ -53,6 +54,7 @@ export default function JobDetail() {
   const [client, setClient] = useState<Client | null>(null)
   const [address, setAddress] = useState<Address | null>(null)
   const [lineItems, setLineItems] = useState<JobLineItem[]>([])
+  const [workdayHours, setWorkdayHours] = useState(9)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -66,7 +68,7 @@ export default function JobDetail() {
       }
       setJob(jobData)
 
-      const [clientRes, addressRes, itemsRes] = await Promise.all([
+      const [clientRes, addressRes, itemsRes, profileRes] = await Promise.all([
         jobData.client_id
           ? supabase.from('clients').select('*').eq('id', jobData.client_id).single()
           : Promise.resolve({ data: null }),
@@ -74,11 +76,13 @@ export default function JobDetail() {
           ? supabase.from('addresses').select('*').eq('id', jobData.address_id).single()
           : Promise.resolve({ data: null }),
         supabase.from('job_line_items').select('*').eq('job_id', jobData.id).order('sort_order'),
+        supabase.from('profiles').select('workday_hours').eq('id', jobData.user_id).maybeSingle(),
       ])
 
       setClient(clientRes.data)
       setAddress(addressRes.data)
       setLineItems(itemsRes.data ?? [])
+      setWorkdayHours(profileRes.data?.workday_hours ?? 9)
       setLoading(false)
     }
     load()
@@ -99,6 +103,19 @@ export default function JobDetail() {
   if (!job) return <p>Job not found.</p>
 
   const byKind = (kind: LineItemKind) => lineItems.filter((i) => i.kind === kind)
+
+  const hasRoute = job.travel_one_way_minutes != null || job.travel_one_way_miles != null
+  const travel = computeTravel({
+    oneWayMiles: job.travel_one_way_miles ?? 0,
+    oneWayMinutes: job.travel_one_way_minutes ?? 0,
+    workers: job.workers,
+    days: job.days_on_site,
+    vehicles: job.vehicles,
+    workdayHours,
+    travelRateHourly: job.travel_rate_hourly ?? 0,
+    vehicleMpg: job.vehicle_mpg ?? 0,
+    fuelPricePpl: job.fuel_price_ppl ?? 0,
+  })
 
   return (
     <div className="page">
@@ -163,6 +180,44 @@ export default function JobDetail() {
         <>
           <h2 className="section-heading">Other charges</h2>
           <LineItemsTable items={byKind('other')} currencyCode={job.currency_code} />
+        </>
+      )}
+
+      {(hasRoute || byKind('travel').length > 0) && (
+        <>
+          <h2 className="section-heading">Travel</h2>
+          {hasRoute && (
+            <dl className="travel-summary" style={{ marginBottom: '0.75rem' }}>
+              <div>
+                <dt>Crew</dt>
+                <dd>
+                  {plural(job.workers, 'worker')} · {plural(job.days_on_site, 'day')} · {plural(job.vehicles, 'vehicle')}
+                </dd>
+              </div>
+              <div>
+                <dt>Round trip each day</dt>
+                <dd>
+                  {formatHours(travel.roundTripHours)} · {Math.round(travel.roundTripMiles * 10) / 10} mi
+                </dd>
+              </div>
+              <div>
+                <dt>Working hours left each day</dt>
+                <dd>
+                  {workdayHours}h − {formatHours(travel.roundTripHours)} ={' '}
+                  <strong>{formatHours(travel.workingHoursPerDay)}</strong>
+                </dd>
+              </div>
+              {job.fuel_price_source && (
+                <div>
+                  <dt>Fuel price</dt>
+                  <dd>
+                    {job.fuel_price_ppl}p/L ({job.fuel_price_source})
+                  </dd>
+                </div>
+              )}
+            </dl>
+          )}
+          <LineItemsTable items={byKind('travel')} currencyCode={job.currency_code} />
         </>
       )}
 

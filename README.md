@@ -54,6 +54,53 @@ and row-level security policies.
    dev, you can turn off "Confirm email" under Authentication → Providers → Email so sign-up
    works immediately.
 
+6. **Run new migrations** — if your database predates a migration in
+   [`supabase/migrations/`](supabase/migrations), run it in the SQL editor (e.g.
+   `0004_travel_and_fuel.sql` for travel costing).
+
+## Travel & fuel lookup (optional)
+
+The job form can look up the drive from your home base (Settings) to the job site and the latest
+UK average fuel price. Both run as Supabase Edge Functions, so no API key ever reaches the browser.
+Without them, you can still type distance, drive time and fuel price in by hand.
+
+- **`travel-estimate`** — driving distance/time via the Google **Routes API** (Compute Routes,
+  Essentials tier: no live traffic, 10,000 free requests a month at the time of writing). It's
+  only called when you press *Look up*, and the result is saved on the job.
+- **`fuel-price`** — latest weekly UK average petrol/diesel pump price from the DESNZ
+  [weekly road fuel prices](https://www.gov.uk/government/statistics/weekly-road-fuel-prices)
+  statistics on GOV.UK. Free, no key.
+
+Setup:
+
+1. In [Google Cloud Console](https://console.cloud.google.com/): create a project, enable
+   **Routes API**, and create an API key. Under the key's *API restrictions*, restrict it to
+   Routes API only.
+2. **Cap usage so you can never leave the free tier:** APIs & Services → Routes API → Quotas,
+   and set *Compute Routes requests per day* to something small (e.g. 100). Optionally add a
+   billing budget alert too.
+3. Install the [Supabase CLI](https://supabase.com/docs/guides/cli), then from this repo:
+
+   ```bash
+   supabase login
+   supabase link --project-ref <your-project-ref>
+   supabase secrets set GOOGLE_MAPS_API_KEY=<your-key>
+   supabase functions deploy travel-estimate
+   supabase functions deploy fuel-price
+   ```
+
+   Keep JWT verification on (the default), so only signed-in users can call them.
+4. In the app, open **Settings** and fill in your home base address, working day length, travel
+   rate, van MPG and fuel type.
+
+How a job's travel is priced:
+
+- **Travel time** = round trip × workers × days, charged at the travel rate (£/hr).
+- **Working hours left each day** = working day (e.g. 9h) − round trip, shown on the job.
+- **Fuel** = round-trip miles × days × vehicles ÷ MPG → litres × pump price.
+- Both are added as *Travel* line items when the job is saved. Rate, MPG and fuel price are
+  stored on the job, so later changes in Settings don't alter existing quotes.
+
 ## Current features
 
 - Email/password auth (sign up, sign in, sign out), gated routes.
@@ -62,16 +109,16 @@ and row-level security policies.
 - Typing a client name on the job form finds-or-creates that client, so clients build up as a
   reusable list automatically.
 - Job list with status badges and computed totals.
+- Material, labour and other-charge lines with per-line margin, fixed UK VAT rates.
+- Clients, materials (with supplier prices) and labour rates pages; profile settings.
+- Travel costing: distance/drive time to site, travel hours per worker per day, working hours
+  left in the day, and a fuel sundry from UK average pump prices.
 
 ## Roadmap / not yet built
 
 - Image upload UI for the `job-images` bucket (schema and RLS are already in place).
-- A materials/suppliers picker on line items, pulling from `material_latest_prices` instead of
-  free-text description/cost.
 - A dedicated clients page (view a client's job history and running balance from
   `client_outstanding_totals`).
-- Saved tax codes in the job form (currently a free-typed rate; `tax_codes` table exists but
-  isn't wired into the UI yet).
 - PDF/shareable quote export.
 - Search/filter/sort on the job list.
 - Native iOS/Android wrapper — deferred. The SPA is the priority; if a native app is warranted
@@ -88,4 +135,6 @@ src/
   pages/                   Login, JobsList, JobForm, JobDetail
   types.ts                 Job/Client/Address/Material/Supplier/TaxCode/JobLineItem types
 supabase/schema.sql        DB schema + views + RLS + storage bucket, run manually in Supabase
+supabase/migrations/       Incremental SQL for existing databases
+supabase/functions/        Edge Functions: travel-estimate (Google Routes), fuel-price (GOV.UK)
 ```

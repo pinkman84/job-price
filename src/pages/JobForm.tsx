@@ -1,11 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { findOrCreateByName, resolveAddressId } from '../lib/resolvers'
 import { TAX_RATE_OPTIONS, formValueToTaxRate, taxRateToFormValue } from '../lib/taxRates'
 import { UNIT_OPTIONS, normalizeUnit, type UnitValue } from '../lib/units'
+import { computeTravel, fetchFuelPrice, fetchRoute, formatHours, plural, travelLineItems, type FuelType } from '../lib/travel'
 import { useAuth } from '../context/AuthContext'
-import type { Address, JobStatus, LabourRate, LineItemKind } from '../types'
+import type { Address, JobStatus, LabourRate, LineItemKind, Profile } from '../types'
+
+function formatAddress(a: Pick<Address, 'line1' | 'line2' | 'city' | 'postcode' | 'country'>) {
+  return [a.line1, a.line2, a.city, a.postcode, a.country].filter((part) => part && part.trim()).join(', ')
+}
 
 interface LineItemRow {
   key: string
@@ -66,6 +71,23 @@ export default function JobForm() {
   const [amountOutstanding, setAmountOutstanding] = useState('0')
 
   const [defaultMargin, setDefaultMargin] = useState(0)
+
+  // Travel inputs for this job. Rate and MPG start from Settings for a new job
+  // and are kept per job after that.
+  const [workers, setWorkers] = useState('1')
+  const [daysOnSite, setDaysOnSite] = useState('1')
+  const [vehicles, setVehicles] = useState('1')
+  const [oneWayMiles, setOneWayMiles] = useState('')
+  const [oneWayMinutes, setOneWayMinutes] = useState('')
+  const [travelRate, setTravelRate] = useState('')
+  const [vehicleMpg, setVehicleMpg] = useState('')
+  const [fuelPricePpl, setFuelPricePpl] = useState('')
+  const [fuelPriceSource, setFuelPriceSource] = useState('')
+  const [workdayHours, setWorkdayHours] = useState(9)
+  const [fuelType, setFuelType] = useState<FuelType>('diesel')
+  const [homeAddress, setHomeAddress] = useState('')
+  const [lookingUp, setLookingUp] = useState(false)
+  const [lookupMessage, setLookupMessage] = useState<string | null>(null)
   const [materialLines, setMaterialLines] = useState<LineItemRow[]>([])
   const [labourLines, setLabourLines] = useState<LineItemRow[]>([])
   const [otherLines, setOtherLines] = useState<LineItemRow[]>([])
@@ -116,20 +138,33 @@ export default function JobForm() {
     }
     loadMaterials()
 
-    if (!isEditing) {
-      supabase
-        .from('profiles')
-        .select('default_margin_percent')
-        .eq('id', session!.user.id)
-        .maybeSingle()
-        .then(({ data }) => {
-          const margin = data?.default_margin_percent ?? 0
-          setDefaultMargin(margin)
-          setMaterialLines([emptyLineItem(String(margin))])
-          setLabourLines([emptyLineItem('0')])
-          setOtherLines([emptyLineItem('0')])
-        })
+    async function loadProfile() {
+      const { data } = await supabase.from('profiles').select('*').eq('id', session!.user.id).maybeSingle<Profile>()
+
+      const margin = data?.default_margin_percent ?? 0
+      setDefaultMargin(margin)
+      setWorkdayHours(data?.workday_hours ?? 9)
+      setFuelType(data?.fuel_type ?? 'diesel')
+      // Only fill these if the job being edited doesn't already have its own.
+      setTravelRate((prev) => (prev === '' ? String(data?.travel_rate_hourly ?? 0) : prev))
+      setVehicleMpg((prev) => (prev === '' ? String(data?.vehicle_mpg ?? 35) : prev))
+
+      if (!isEditing) {
+        setMaterialLines([emptyLineItem(String(margin))])
+        setLabourLines([emptyLineItem('0')])
+        setOtherLines([emptyLineItem('0')])
+      }
+
+      if (data?.home_address_id) {
+        const { data: home } = await supabase
+          .from('addresses')
+          .select('*')
+          .eq('id', data.home_address_id)
+          .single<Address>()
+        if (home) setHomeAddress(formatAddress(home))
+      }
     }
+    loadProfile()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -151,6 +186,15 @@ export default function JobForm() {
       setPaidInFull(job.paid_in_full)
       setAmountOutstanding(String(job.amount_outstanding))
       setExistingAddressId(job.address_id)
+      setWorkers(String(job.workers ?? 1))
+      setDaysOnSite(String(job.days_on_site ?? 1))
+      setVehicles(String(job.vehicles ?? 1))
+      setOneWayMiles(job.travel_one_way_miles != null ? String(job.travel_one_way_miles) : '')
+      setOneWayMinutes(job.travel_one_way_minutes != null ? String(job.travel_one_way_minutes) : '')
+      if (job.travel_rate_hourly != null) setTravelRate(String(job.travel_rate_hourly))
+      if (job.vehicle_mpg != null) setVehicleMpg(String(job.vehicle_mpg))
+      setFuelPricePpl(job.fuel_price_ppl != null ? String(job.fuel_price_ppl) : '')
+      setFuelPriceSource(job.fuel_price_source ?? '')
 
       if (job.client_id) {
         const { data: client } = await supabase.from('clients').select('name').eq('id', job.client_id).single()
@@ -201,7 +245,29 @@ export default function JobForm() {
     load()
   }, [id, isEditing])
 
-  const subtotal = [...materialLines, ...labourLines, ...otherLines].reduce((sum, row) => sum + lineTotal(row), 0)
+  const travelInputs = {
+    oneWayMiles: Number(oneWayMiles) || 0,
+    oneWayMinutes: Number(oneWayMinutes) || 0,
+    workers: Math.max(0, Math.round(Number(workers) || 0)),
+    days: Math.max(0, Number(daysOnSite) || 0),
+    vehicles: Math.max(0, Math.round(Number(vehicles) || 0)),
+    workdayHours,
+    travelRateHourly: Number(travelRate) || 0,
+    vehicleMpg: Number(vehicleMpg) || 0,
+    fuelPricePpl: Number(fuelPricePpl) || 0,
+  }
+  const travel = computeTravel(travelInputs)
+  const travelLines = travelLineItems(travelInputs, travel)
+  const travelTotal = travelLines.reduce((sum, l) => sum + Math.round(l.quantity * l.unitCost * 100) / 100, 0)
+  const hasRoute = travelInputs.oneWayMiles > 0 || travelInputs.oneWayMinutes > 0
+
+  const siteAddress = formatAddress({ line1: addressLine1, line2: addressLine2, city, postcode, country })
+
+  const subtotal =
+    Math.round(
+      ([...materialLines, ...labourLines, ...otherLines].reduce((sum, row) => sum + lineTotal(row), 0) + travelTotal) *
+        100,
+    ) / 100
   const taxRate = formValueToTaxRate(taxRateValue)
   const taxAmount = Math.round(subtotal * (taxRate ?? 0) * 100) / 100
   const total = subtotal + taxAmount
@@ -237,6 +303,32 @@ export default function JobForm() {
     })
   }
 
+  async function handleTravelLookup() {
+    setLookupMessage(null)
+    setLookingUp(true)
+
+    const [route, fuel] = await Promise.allSettled([fetchRoute(homeAddress, siteAddress), fetchFuelPrice()])
+    const problems: string[] = []
+
+    if (route.status === 'fulfilled') {
+      setOneWayMiles(String(route.value.oneWayMiles))
+      setOneWayMinutes(String(route.value.oneWayMinutes))
+    } else {
+      problems.push(`Distance: ${route.reason instanceof Error ? route.reason.message : 'lookup failed'}`)
+    }
+
+    if (fuel.status === 'fulfilled') {
+      const ppl = fuelType === 'diesel' ? fuel.value.dieselPpl : fuel.value.petrolPpl
+      setFuelPricePpl(String(ppl))
+      setFuelPriceSource(`UK average ${fuelType}, week of ${fuel.value.week}`)
+    } else {
+      problems.push(`Fuel price: ${fuel.reason instanceof Error ? fuel.reason.message : 'lookup failed'}`)
+    }
+
+    setLookupMessage(problems.length ? `${problems.join(' ')} You can type the figures in by hand.` : null)
+    setLookingUp(false)
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
     setError(null)
@@ -262,6 +354,15 @@ export default function JobForm() {
         amount_outstanding: Number(amountOutstanding) || 0,
         subtotal,
         date_awarded: status === 'awarded' ? new Date().toISOString() : null,
+        workers: travelInputs.workers,
+        days_on_site: travelInputs.days,
+        vehicles: travelInputs.vehicles,
+        travel_one_way_miles: oneWayMiles === '' ? null : travelInputs.oneWayMiles,
+        travel_one_way_minutes: oneWayMinutes === '' ? null : travelInputs.oneWayMinutes,
+        travel_rate_hourly: travelInputs.travelRateHourly,
+        vehicle_mpg: travelInputs.vehicleMpg,
+        fuel_price_ppl: fuelPricePpl === '' ? null : travelInputs.fuelPricePpl,
+        fuel_price_source: fuelPriceSource || null,
       }
 
       const jobResult = isEditing
@@ -300,6 +401,18 @@ export default function JobForm() {
         ...buildInserts(materialLines, 'material', 0),
         ...buildInserts(labourLines, 'labour', 100),
         ...buildInserts(otherLines, 'other', 200),
+        ...travelLines.map((line, index) => ({
+          job_id: jobId,
+          kind: 'travel' as const,
+          material_id: null,
+          labour_rate_id: null,
+          description: line.description,
+          quantity: line.quantity,
+          unit: null,
+          unit_cost: line.unitCost,
+          margin_percent: 0,
+          sort_order: 300 + index,
+        })),
       ]
 
       if (itemsToInsert.length > 0) {
@@ -570,6 +683,156 @@ export default function JobForm() {
           <button type="button" className="link-button" onClick={() => setOtherLines((r) => [...r, emptyLineItem('0')])}>
             + Add charge
           </button>
+        </fieldset>
+
+        <fieldset className="form-fieldset">
+          <legend>Travel</legend>
+
+          <div className="travel-grid">
+            <label>
+              Workers
+              <input type="number" min="0" step="1" value={workers} onChange={(e) => setWorkers(e.target.value)} />
+            </label>
+            <label>
+              Days on site
+              <input
+                type="number"
+                min="0"
+                step="0.5"
+                value={daysOnSite}
+                onChange={(e) => setDaysOnSite(e.target.value)}
+              />
+            </label>
+            <label>
+              Vehicles
+              <input type="number" min="0" step="1" value={vehicles} onChange={(e) => setVehicles(e.target.value)} />
+            </label>
+          </div>
+
+          <div className="travel-lookup">
+            <button
+              type="button"
+              className="button-secondary"
+              disabled={lookingUp || !homeAddress || !siteAddress}
+              onClick={handleTravelLookup}
+            >
+              {lookingUp ? 'Looking up…' : 'Look up distance & fuel price'}
+            </button>
+            <span className="field-hint">
+              {!homeAddress ? (
+                <>
+                  Add your home base address in <Link to="/settings">Settings</Link> to look up travel.
+                </>
+              ) : !siteAddress ? (
+                'Enter the job site address above first.'
+              ) : (
+                <>From {homeAddress}</>
+              )}
+            </span>
+          </div>
+          {lookupMessage && <p className="form-error">{lookupMessage}</p>}
+
+          <div className="travel-grid">
+            <label>
+              Distance, one way (miles)
+              <input
+                type="number"
+                min="0"
+                step="0.1"
+                value={oneWayMiles}
+                onChange={(e) => setOneWayMiles(e.target.value)}
+              />
+            </label>
+            <label>
+              Drive time, one way (mins)
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={oneWayMinutes}
+                onChange={(e) => setOneWayMinutes(e.target.value)}
+              />
+            </label>
+            <label>
+              Travel rate (£/hr)
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={travelRate}
+                onChange={(e) => setTravelRate(e.target.value)}
+              />
+            </label>
+            <label>
+              Van mpg
+              <input
+                type="number"
+                min="0"
+                step="0.1"
+                value={vehicleMpg}
+                onChange={(e) => setVehicleMpg(e.target.value)}
+              />
+            </label>
+            <label>
+              Fuel price (p/litre)
+              <input
+                type="number"
+                min="0"
+                step="0.1"
+                value={fuelPricePpl}
+                onChange={(e) => {
+                  setFuelPricePpl(e.target.value)
+                  setFuelPriceSource('')
+                }}
+              />
+            </label>
+          </div>
+          {fuelPriceSource && <p className="field-hint">Fuel price: {fuelPriceSource}</p>}
+
+          {hasRoute && (
+            <dl className="travel-summary">
+              <div>
+                <dt>Round trip each day</dt>
+                <dd>
+                  {formatHours(travel.roundTripHours)} · {Math.round(travel.roundTripMiles * 10) / 10} mi
+                </dd>
+              </div>
+              <div>
+                <dt>Working hours left each day</dt>
+                <dd>
+                  {workdayHours}h day − {formatHours(travel.roundTripHours)} travel ={' '}
+                  <strong>{formatHours(travel.workingHoursPerDay)}</strong>
+                </dd>
+              </div>
+              <div>
+                <dt>Travel time</dt>
+                <dd>
+                  {formatHours(travel.roundTripHours)} × {plural(travelInputs.workers, 'worker')} ×{' '}
+                  {plural(travelInputs.days, 'day')} = <strong>{Math.round(travel.totalTravelHours * 100) / 100} hrs</strong>
+                  {travelInputs.travelRateHourly > 0 ? (
+                    <> → £{travel.travelCost.toFixed(2)}</>
+                  ) : (
+                    <> (no travel rate set, so not charged)</>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Fuel</dt>
+                <dd>
+                  {Math.round(travel.totalMiles)} mi ({plural(travelInputs.vehicles, 'vehicle')}) ÷{' '}
+                  {travelInputs.vehicleMpg || '?'} mpg = {travel.litres.toFixed(1)} L
+                  {travelInputs.fuelPricePpl > 0 ? (
+                    <>
+                      {' '}
+                      × {travelInputs.fuelPricePpl}p = <strong>£{travel.fuelCost.toFixed(2)}</strong>
+                    </>
+                  ) : (
+                    <> (no fuel price yet)</>
+                  )}
+                </dd>
+              </div>
+            </dl>
+          )}
         </fieldset>
 
         <label>

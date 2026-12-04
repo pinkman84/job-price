@@ -12,6 +12,10 @@ export default function Settings() {
   const [saved, setSaved] = useState(false)
 
   const [defaultMargin, setDefaultMargin] = useState('0')
+  const [workdayHours, setWorkdayHours] = useState('9')
+  const [travelRate, setTravelRate] = useState('0')
+  const [vehicleMpg, setVehicleMpg] = useState('35')
+  const [fuelType, setFuelType] = useState<'diesel' | 'petrol'>('diesel')
   const [homeAddressId, setHomeAddressId] = useState<string | null>(null)
   const [line1, setLine1] = useState('')
   const [line2, setLine2] = useState('')
@@ -25,6 +29,10 @@ export default function Settings() {
 
       if (profile) {
         setDefaultMargin(String(profile.default_margin_percent))
+        setWorkdayHours(String(profile.workday_hours ?? 9))
+        setTravelRate(String(profile.travel_rate_hourly ?? 0))
+        setVehicleMpg(String(profile.vehicle_mpg ?? 35))
+        setFuelType(profile.fuel_type ?? 'diesel')
         setHomeAddressId(profile.home_address_id)
 
         if (profile.home_address_id) {
@@ -63,6 +71,10 @@ export default function Settings() {
         id: userId,
         default_margin_percent: Number(defaultMargin) || 0,
         home_address_id: addressId,
+        workday_hours: Number(workdayHours) || 9,
+        travel_rate_hourly: Number(travelRate) || 0,
+        vehicle_mpg: Number(vehicleMpg) || 35,
+        fuel_type: fuelType,
       })
 
       if (upsertError) throw upsertError
@@ -101,7 +113,8 @@ export default function Settings() {
         </p>
 
         <fieldset className="form-fieldset">
-          <legend>Home base address (optional)</legend>
+          <legend>Home base address</legend>
+          <p className="field-hint">Your workshop or yard. Travel to each job site is measured from here.</p>
           <label>
             Address line 1
             <input value={line1} onChange={(e) => setLine1(e.target.value)} />
@@ -121,6 +134,39 @@ export default function Settings() {
           <label>
             Country
             <input value={country} onChange={(e) => setCountry(e.target.value)} />
+          </label>
+        </fieldset>
+
+        <fieldset className="form-fieldset">
+          <legend>Travel &amp; fuel</legend>
+          <p className="field-hint">
+            Defaults for new jobs. Each job keeps its own copy, so changing these won't alter quotes you've already
+            priced.
+          </p>
+          <label>
+            Working day (hours)
+            <input
+              type="number"
+              step="0.25"
+              min="0"
+              value={workdayHours}
+              onChange={(e) => setWorkdayHours(e.target.value)}
+            />
+          </label>
+          <label>
+            Travel rate (£ per hour, per worker)
+            <input type="number" step="0.01" min="0" value={travelRate} onChange={(e) => setTravelRate(e.target.value)} />
+          </label>
+          <label>
+            Van fuel economy (mpg)
+            <input type="number" step="0.1" min="0" value={vehicleMpg} onChange={(e) => setVehicleMpg(e.target.value)} />
+          </label>
+          <label>
+            Fuel type
+            <select value={fuelType} onChange={(e) => setFuelType(e.target.value as 'diesel' | 'petrol')}>
+              <option value="diesel">Diesel</option>
+              <option value="petrol">Petrol</option>
+            </select>
           </label>
         </fieldset>
 

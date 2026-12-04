@@ -27,6 +27,11 @@ create table if not exists profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   default_margin_percent numeric not null default 0,
   home_address_id uuid references addresses (id) on delete set null,
+  -- Travel/fuel defaults copied onto each new job when it's priced.
+  workday_hours numeric not null default 9,
+  travel_rate_hourly numeric not null default 0,
+  vehicle_mpg numeric not null default 35,
+  fuel_type text not null default 'diesel' check (fuel_type in ('diesel', 'petrol')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -136,6 +141,17 @@ create table if not exists jobs (
   total numeric generated always as (subtotal + round(subtotal * coalesce(tax_rate, 0), 2)) stored,
   paid_in_full boolean not null default false,
   amount_outstanding numeric not null default 0,
+  -- Travel costing. Distance/time are one way (home base -> site). Rate, MPG
+  -- and fuel price are snapshots so editing Settings doesn't change old quotes.
+  workers int not null default 1,
+  days_on_site numeric not null default 1,
+  vehicles int not null default 1,
+  travel_one_way_miles numeric,
+  travel_one_way_minutes numeric,
+  travel_rate_hourly numeric,
+  vehicle_mpg numeric,
+  fuel_price_ppl numeric,
+  fuel_price_source text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -149,7 +165,7 @@ create index if not exists jobs_client_id_idx on jobs (client_id);
 create table if not exists job_line_items (
   id uuid primary key default gen_random_uuid(),
   job_id uuid not null references jobs (id) on delete cascade,
-  kind text not null default 'material' check (kind in ('material', 'labour', 'other')),
+  kind text not null default 'material' check (kind in ('material', 'labour', 'other', 'travel')),
   material_id uuid references materials (id) on delete set null,
   supplier_id uuid references suppliers (id) on delete set null,
   labour_rate_id uuid references labour_rates (id) on delete set null,
