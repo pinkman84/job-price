@@ -1,8 +1,8 @@
 // Driving distance and time between two addresses, via the Google Routes API.
 //
-// The Google key stays server-side (a Supabase secret), and the function is
-// deployed with JWT verification on, so only signed-in users of the app can
-// spend the free monthly quota. It's only called when the user presses
+// The Google key stays server-side (a Supabase secret), and the function
+// checks the caller is a signed-in user of the app, so only they can spend
+// the free monthly quota. It's only called when the user presses
 // "Look up", and the result is saved on the job, so normal use is a handful of
 // requests a month.
 //
@@ -10,12 +10,24 @@
 // monthly allowance.
 
 import { corsHeaders, json } from '../_shared/cors.ts'
+import { requireUser } from '../_shared/auth.ts'
 
 const MAX_ADDRESS_LENGTH = 300
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+  try {
+    return await handle(req)
+  } catch (err) {
+    return json({ error: err instanceof Error ? err.message : 'Travel lookup failed' }, 500)
+  }
+})
+
+async function handle(req: Request): Promise<Response> {
   if (req.method !== 'POST') return json({ error: 'Use POST' }, 405)
+
+  const authError = await requireUser(req)
+  if (authError) return authError
 
   const apiKey = Deno.env.get('GOOGLE_MAPS_API_KEY')
   if (!apiKey) {
@@ -70,4 +82,4 @@ Deno.serve(async (req) => {
     // Duration comes back as a string like "3412s".
     durationSeconds: Number(String(route.duration ?? '0s').replace(/s$/, '')) || 0,
   })
-})
+}

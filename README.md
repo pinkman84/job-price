@@ -85,11 +85,14 @@ Setup:
    supabase login
    supabase link --project-ref <your-project-ref>
    supabase secrets set GOOGLE_MAPS_API_KEY=<your-key>
-   supabase functions deploy travel-estimate
-   supabase functions deploy fuel-price
+   supabase functions deploy travel-estimate --no-verify-jwt
+   supabase functions deploy fuel-price --no-verify-jwt
    ```
 
-   Keep JWT verification on (the default), so only signed-in users can call them.
+   `--no-verify-jwt` is intentional: the functions check the caller is a signed-in user
+   themselves. The gateway's own JWT check doesn't work with Supabase's newer API keys and
+   fails without CORS headers, which shows up in the browser as a CORS error.
+   (On Windows without the CLI installed, prefix each command with `npx`.)
 4. In the app, open **Settings** and fill in your home base address, working day length, travel
    rate, van MPG and fuel type.
 
