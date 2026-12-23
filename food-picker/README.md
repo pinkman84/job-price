@@ -1,4 +1,4 @@
-# Chewsy
+# Food Picker (working title)
 
 Everyone in a group swipes on takeaway options. When you all like the same one, it's a match.
 One Expo (React Native) codebase for iOS and Android, with Supabase behind it.
@@ -16,7 +16,7 @@ With no Supabase details set, it runs as a demo with pretend friends and saves n
 
 ## Use the live project
 
-The Chewsy project on Supabase already has the tables and takeaway list. Anonymous sign-ins must be on
+The Supabase project already has the tables and takeaway list. Anonymous sign-ins must be on
 (Authentication > Sign In / Providers), because people only enter a name.
 
 ```bash
@@ -53,8 +53,8 @@ They need a real build on a real phone. The demo, browsers and Expo Go on Androi
    npx eas-cli@latest build --profile preview
    ```
 
-It asks for an app identifier such as `com.yourname.chewsy`. That can't change once the app is in
-the stores.
+It asks for an app identifier such as `com.yourname.appname`. That can't change once the app is in
+the stores, so settle the name first.
 
 ## Change the takeaway list
 

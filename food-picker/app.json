@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "Chewsy",
-    "slug": "chewsy",
+    "name": "Food Picker",
+    "slug": "food-picker",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
