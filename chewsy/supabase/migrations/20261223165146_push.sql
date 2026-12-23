@@ -1,6 +1,6 @@
 -- Push notifications. The database sends them itself, so they don't rely on anyone's phone staying online.
 
-create extension if not exists pg_net;
+create extension if not exists pg_net with schema extensions;
 
 -- One row per device. Not readable by anyone using the app.
 create table public.push_tokens (
