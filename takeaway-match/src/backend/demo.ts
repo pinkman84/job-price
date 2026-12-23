@@ -157,6 +157,8 @@ export function createDemoBackend(): Backend {
       return group && option ? { groupId: group.id, groupName: group.name, option } : null
     },
 
+    savePushToken: async () => {},
+
     subscribe(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)

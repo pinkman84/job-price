@@ -8,6 +8,7 @@ import { backend } from './src/backend'
 import { messageOf } from './src/hooks'
 import { MatchAlert } from './src/MatchAlert'
 import type { Screens } from './src/navigation'
+import { usePushTaps } from './src/push'
 import { Group } from './src/screens/Group'
 import { Groups } from './src/screens/Groups'
 import { NewGroup } from './src/screens/NewGroup'
@@ -15,7 +16,7 @@ import { Results } from './src/screens/Results'
 import { Swipe } from './src/screens/Swipe'
 import { Welcome } from './src/screens/Welcome'
 import { color } from './src/theme'
-import type { Member } from './src/types'
+import type { Member, PushTap } from './src/types'
 import { Button, ErrorText, styles } from './src/ui'
 
 const Stack = createNativeStackNavigator<Screens>()
@@ -25,7 +26,13 @@ const theme = {
   colors: { ...DefaultTheme.colors, background: color.paper, card: color.paper, text: color.ink, primary: color.brand },
 }
 
+function openFromPush({ type, groupId }: PushTap) {
+  navigation.navigate(type === 'match' ? 'Results' : 'Swipe', { groupId })
+}
+
 export default function App() {
+  const [navigationReady, setNavigationReady] = useState(false)
+  usePushTaps(openFromPush, navigationReady)
   const [me, setMe] = useState<Member | null>()
   const [error, setError] = useState<string | null>(null)
 
@@ -52,7 +59,7 @@ export default function App() {
       ) : me === null ? (
         <Welcome onDone={setMe} />
       ) : (
-        <NavigationContainer ref={navigation} theme={theme} documentTitle={{ enabled: false }}>
+        <NavigationContainer ref={navigation} onReady={() => setNavigationReady(true)} theme={theme} documentTitle={{ enabled: false }}>
           <Stack.Navigator screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: 'minimal' }}>
             <Stack.Screen name="Groups" component={Groups} options={{ headerShown: false }} />
             <Stack.Screen name="NewGroup" component={NewGroup} options={{ title: '' }} />

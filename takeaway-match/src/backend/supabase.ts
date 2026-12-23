@@ -169,6 +169,10 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       return group && option ? { groupId: group.id, groupName: group.name, option } : null
     },
 
+    async savePushToken(token) {
+      await run(db.rpc('save_push_token', { device_token: token }))
+    },
+
     subscribe(listener) {
       listeners.add(listener)
       const changed = () => listener({ type: 'change' })

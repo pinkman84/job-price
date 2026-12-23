@@ -43,6 +43,10 @@ export type BackendEvent =
   /** Something in one of my groups changed: reload what's on screen. */
   | { type: 'change' }
 
+/** 'unavailable' means the demo, a browser, or a build without an Expo project. */
+export type PushState = 'on' | 'ask' | 'blocked' | 'unavailable'
+export type PushTap = { type: 'match' | 'round'; groupId: string }
+
 export interface Backend {
   getMe(): Promise<Member | null>
   signIn(name: string): Promise<Member>
@@ -57,6 +61,7 @@ export interface Backend {
   getRound(groupId: string): Promise<Round | null>
   swipe(roundId: string, optionId: string, liked: boolean): Promise<void>
   getMatch(roundId: string, optionId: string): Promise<Match | null>
+  savePushToken(token: string): Promise<void>
   /** Returns a function that stops listening. */
   subscribe(listener: (event: BackendEvent) => void): () => void
 }

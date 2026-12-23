@@ -3,6 +3,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { backend, isDemo } from '../backend'
 import { useLive } from '../hooks'
 import type { Props } from '../navigation'
+import { PushPrompt } from '../PushPrompt'
 import { color } from '../theme'
 import type { GroupSummary } from '../types'
 import { Body, Button, ErrorText, styles, Title } from '../ui'
@@ -27,6 +28,7 @@ export function Groups({ navigation }: Props<'Groups'>) {
         {isDemo && <Body>Demo: your friends here are pretend, and nothing is saved.</Body>}
         <ErrorText>{error}</ErrorText>
         {groups?.length === 0 && <Body>Start a group with your partner or your mates to get going.</Body>}
+        {!!groups?.length && <PushPrompt />}
         {groups?.map((group) => {
           const live = !!group.round?.myRemaining
           const text = live ? '#FFFFFF' : color.ink
